@@ -160,7 +160,7 @@ form.add button { background: var(--accent); color: var(--on); border: 0; border
         <button type="button" data-v="any">Movie or series</button><button type="button" data-v="movie">Movie</button><button type="button" data-v="series">Series</button></div></div>
       <div class="line"><span class="lab">On</span><div class="seg" data-multi="prov" role="group" aria-label="Platform">
         <button type="button" data-v="nfx">Netflix</button><button type="button" data-v="prv">Prime Video</button><button type="button" data-v="dnp">Disney+</button><button type="button" data-v="dstv">DStv</button></div></div>
-      <div class="line"><span class="lab">In the mood for</span><div class="seg" data-pref="mood" id="moods" role="group" aria-label="Mood"></div></div>
+      <div class="line"><span class="lab">In the mood for (pick any)</span><div class="seg" data-multi="moods" id="moods" role="group" aria-label="Genres"></div></div>
       <div class="line"><span class="lab">Also</span><div class="seg" role="group" aria-label="Options">
         <button type="button" data-toggle="recent">New releases only</button><button type="button" data-toggle="mature">Include 16+ titles</button></div></div>
     </div>
@@ -403,24 +403,31 @@ let watchlist = {};           // id -> saved snapshot of the pick, kept in case 
 const SNAP_KEYS = ["t", "y", "k", "g", "p", "c", "lv", "za", "o", "a", "tr", "n", "doc"];
 let prefs = { type: "any", prov: ["nfx", "prv", "dnp", "dstv"], mood: "any", mature: false, recent: false, v: 2 };
 try { const saved = JSON.parse(localStorage.getItem("picker-prefs") || "{}"); if (saved.prov && saved.v !== 2) saved.prov.push("dstv"); Object.assign(prefs, saved, { v: 2 }); } catch (e) {}
+if (!Array.isArray(prefs.moods)) prefs.moods = prefs.mood && prefs.mood !== "any" ? [prefs.mood] : [];   // older saved choice was a single mood
+delete prefs.mood;
 MOODS.forEach(([v, label]) => { const b = el("button", "", label); b.type = "button"; b.dataset.v = v; $("moods").appendChild(b); });
 
 const fold = s => (s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 let query = "";
 function ratingDoc(item) { return item.doc || "t-" + item.id; }
 function pool() {
-  const mood = MOODS.find(m => m[0] === prefs.mood), year = new Date().getFullYear();
-  return catalogue.filter(x => {
+  const year = new Date().getFullYear();
+  const sets = MOODS.filter(m => prefs.moods.includes(m[0]) && m[2]).map(m => m[2]);
+  const hits = x => sets.filter(gs => x.g.some(g => gs.includes(g))).length;   // how many chosen genres a title covers
+  const out = catalogue.filter(x => {
     const s = state[ratingDoc(x)];
     if ((s && s.r && s.r !== "unseen") || hidden[x.id]) return false;
     if (prefs.type !== "any" && x.k !== prefs.type) return false;
     if (!platforms(x).some(p => prefs.prov.includes(p))) return false;
     if (!prefs.mature && !(x.lv <= 2 && x.lv !== null)) return false;
     if (query) return x.find.includes(query);       // a search ignores the mood and new-releases filters
-    if (mood && mood[2] && !x.g.some(g => mood[2].includes(g))) return false;
+    if (sets.length && !hits(x)) return false;
     if (prefs.recent && !(x.y >= year - 1)) return false;
     return true;
   });
+  // With several genres chosen, titles that cover more of them come first (a romantic comedy before a plain comedy).
+  if (sets.length > 1 && !query) { const n = new Map(out.map(x => [x, hits(x)])); out.sort((a, b) => n.get(b) - n.get(a)); }
+  return out;
 }
 // On Android, hand the link to the YouTube app, falling back to the browser when the app is not installed.
 // On iPhone and iPad the plain youtube.com link already opens the app when it is installed.
@@ -512,7 +519,10 @@ function cardFor(x, mode) {
 }
 function renderPicks() {
   document.querySelectorAll("#controls .seg[data-pref] button").forEach(b => b.setAttribute("aria-pressed", String(prefs[b.parentElement.dataset.pref] === b.dataset.v)));
-  document.querySelectorAll("#controls .seg[data-multi] button").forEach(b => b.setAttribute("aria-pressed", String(prefs.prov.includes(b.dataset.v))));
+  document.querySelectorAll("#controls .seg[data-multi] button").forEach(b => {
+    const list = prefs[b.parentElement.dataset.multi];
+    b.setAttribute("aria-pressed", String(b.dataset.v === "any" ? !list.length : list.includes(b.dataset.v)));
+  });
   document.querySelectorAll("#controls [data-toggle]").forEach(b => b.setAttribute("aria-pressed", String(!!prefs[b.dataset.toggle])));
   const cards = $("cards");
   if (!catalogue) { $("pick-count").textContent = catalogueFailed ? "The list of streaming titles could not be loaded. Close and reopen the page to try again." : "Loading tonight's picks."; return; }
@@ -530,6 +540,7 @@ $("controls").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const seg = b.parentElement;
   if (seg.dataset.pref) prefs[seg.dataset.pref] = b.dataset.v;
+  else if (seg.dataset.multi === "moods") { const v = b.dataset.v; prefs.moods = v === "any" ? [] : prefs.moods.includes(v) ? prefs.moods.filter(m => m !== v) : prefs.moods.concat(v); }
   else if (seg.dataset.multi) { const has = prefs.prov.includes(b.dataset.v); if (has && prefs.prov.length === 1) return; prefs.prov = has ? prefs.prov.filter(v => v !== b.dataset.v) : prefs.prov.concat(b.dataset.v); }
   else if (b.dataset.toggle) prefs[b.dataset.toggle] = !prefs[b.dataset.toggle];
   try { localStorage.setItem("picker-prefs", JSON.stringify(prefs)); } catch (err) {}
