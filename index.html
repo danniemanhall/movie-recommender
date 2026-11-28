@@ -589,7 +589,7 @@ window.addEventListener("hashchange", route); route();
 /* ---------- boot ---------- */
 buildChips(); render(); renderLimits(); renderPicks(); renderWatchlist();
 (async () => {
-  db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  db = window.APP_DB || (window.claude && window.claude.use ? await window.claude.use("db") : null);   // APP_DB: the standalone app
   if (!db) { note("Ratings cannot be saved in this view. Open the page signed in to Claude to keep your answers."); return; }
   const slow = setTimeout(() => note("Your saved ratings have not loaded yet. Still trying."), 10000);
   const ok = () => { clearTimeout(slow); if ($("notice").textContent.startsWith("Your saved")) note(""); };

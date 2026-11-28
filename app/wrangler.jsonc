@@ -1,0 +1,14 @@
+{
+  // Movie Night Picker as a standalone app on Cloudflare Workers.
+  "name": "movie-night",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-06-01",
+  "account_id": "7fac75e89c7cdb49fce66893f09def84",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "movie-night", "database_id": "168ae4ee-a9c6-4866-a1cb-967c628c3707" }],
+  "vars": {
+    "TEAM_DOMAIN": "little-sun-1185.cloudflareaccess.com",
+    "POLICY_AUD": "dfbb1e03164a2cadb5086017ff4d213d3e045c1471458bb79bbb57234096cbe9"
+  }
+}

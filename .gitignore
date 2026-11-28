@@ -1,3 +1,8 @@
 posters/
 publish_files.json
 __pycache__/
+app/node_modules/
+app/public/posters/
+app/public/catalogue.json
+app/public/index.html
+app/.wrangler/
