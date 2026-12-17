@@ -445,13 +445,9 @@ function pool() {
   if (sets.length > 1 && !query) { const n = new Map(out.map(x => [x, hits(x)])); out.sort((a, b) => n.get(b) - n.get(a)); }
   return out;
 }
-// On Android, hand the link to the YouTube app, falling back to the browser when the app is not installed.
-// On iPhone and iPad the plain youtube.com link already opens the app when it is installed.
-const IS_ANDROID = /Android/i.test(navigator.userAgent);
-function youtubeLink(web) {
-  if (!IS_ANDROID) return web;
-  return "intent://" + web.replace(/^https:\/\//, "") + "#Intent;scheme=https;package=com.google.android.youtube;S.browser_fallback_url=" + encodeURIComponent(web) + ";end";
-}
+// Plain youtube.com links: Android and iPhone open them in the YouTube app when it is installed, and in the
+// browser otherwise. (An intent:// link for Android was blocked inside the Claude page.)
+function youtubeLink(web) { return web; }
 function listNames(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
 function byId(id) { return (catalogue && catalogue.find(i => i.id === id)) || (watchlist[id] && Object.assign({ id, g: [], p: [], gone: true }, watchlist[id])); }
 function unsave(id) { if (watchlist[id]) { delete watchlist[id]; save("watchlist/" + id, null); } }
