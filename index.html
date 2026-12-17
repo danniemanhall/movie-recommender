@@ -6,7 +6,7 @@
 :root {
   --bg: #f2f0f6; --surface: #ffffff; --ink: #1d1a2b; --muted: #625d78; --line: #d8d4e3;
   --accent: #8a5a00; --accent-soft: #f6e7c4;
-  --love: #b81f5a; --like: #17754c; --ok: #7a5c0e; --no: #4d4963; --on: #ffffff;
+  --love: #b81f5a; --like: #17754c; --ok: #7a5c0e; --no: #4d4963; --on: #ffffff; --xmas: #b3261e;
   --display: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
   --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -14,14 +14,14 @@
   :root:not([data-theme="light"]) {
     --bg: #15131f; --surface: #1f1c2c; --ink: #ecebf3; --muted: #a49fb9; --line: #353048;
     --accent: #f2b84b; --accent-soft: #3a2f17;
-    --love: #f2709f; --like: #56c995; --ok: #dcbb5c; --no: #a19cb8; --on: #15131f;
+    --love: #f2709f; --like: #56c995; --ok: #dcbb5c; --no: #a19cb8; --on: #15131f; --xmas: #ff8a80;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #15131f; --surface: #1f1c2c; --ink: #ecebf3; --muted: #a49fb9; --line: #353048;
   --accent: #f2b84b; --accent-soft: #3a2f17;
-  --love: #f2709f; --like: #56c995; --ok: #dcbb5c; --no: #a19cb8; --on: #15131f;
+  --love: #f2709f; --like: #56c995; --ok: #dcbb5c; --no: #a19cb8; --on: #15131f; --xmas: #ff8a80;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -125,6 +125,11 @@ form.add button { background: var(--accent); color: var(--on); border: 0; border
 .tabs { overflow-x: auto; scrollbar-width: none; }
 .tabs a { white-space: nowrap; }
 @media (max-width: 640px) { .tabs a { padding-inline: 10px; } }
+@media (max-width: 480px) { .tabs .long { display: none; } }
+#tab-christmas { color: var(--xmas); }
+#tab-christmas[aria-current="page"] { border-bottom-color: var(--xmas); }
+.xmas-head { border-left: 4px solid var(--xmas); padding-left: 14px; display: flex; flex-direction: column; gap: 6px; }
+.xmas-head h2 { color: var(--xmas); font-size: 24px; }
 .tabs .n:not(:empty) { margin-left: 6px; font-size: 12px; font-variant-numeric: tabular-nums; background: var(--accent-soft); color: var(--ink); border-radius: 999px; padding: 1px 7px; }
 .card .acts button[data-act="save"][aria-pressed="true"] { background: var(--accent-soft); border-color: transparent; font-weight: 600; }
 .card .gone { font-size: 13.5px; color: var(--muted); font-style: italic; }
@@ -145,9 +150,10 @@ form.add button { background: var(--accent); color: var(--on); border: 0; border
   <header>
     <h1>Movie Night Picker</h1>
     <nav class="tabs" aria-label="Sections">
-      <a href="#picks" id="tab-picks">Tonight's picks</a>
+      <a href="#picks" id="tab-picks"><span class="long">Tonight's </span>picks</a>
+      <a href="#christmas" id="tab-christmas" hidden>Christmas</a>
       <a href="#watchlist" id="tab-watchlist">Watchlist<span class="n" id="wl-count"></span></a>
-      <a href="#ratings" id="tab-ratings">Your ratings</a>
+      <a href="#ratings" id="tab-ratings"><span class="long">Your </span>ratings</a>
     </nav>
     <p class="notice" id="notice" hidden></p>
   </header>
@@ -173,6 +179,16 @@ form.add button { background: var(--accent); color: var(--on); border: 0; border
     <div class="cards" id="cards"></div>
     <button type="button" class="more" id="more" hidden>Show different picks</button>
     <p class="foot" id="foot"></p>
+  </section>
+
+  <section class="view" id="view-christmas" hidden>
+    <div class="xmas-head">
+      <h2>Christmas on your platforms</h2>
+      <p class="lede">Festive films and series you can watch now, best matches for you first. It follows the platform, movie or series and 16+ choices from the picks tab.</p>
+    </div>
+    <p class="count" id="xm-count" aria-live="polite">Loading Christmas picks.</p>
+    <div class="cards" id="xm-cards"></div>
+    <button type="button" class="more" id="xm-more" hidden>Show more Christmas picks</button>
   </section>
 
   <section class="view" id="view-watchlist" hidden>
@@ -534,7 +550,31 @@ function renderPicks() {
     ? "Showing " + (offset + 1) + " to " + Math.min(offset + PAGE, p.length) + " of " + p.length + (query ? " results for “" + $("pick-q").value.trim() + "”, ignoring mood and new releases." : " matches, best first.")
     : query ? "Nothing on your platforms matches “" + $("pick-q").value.trim() + "”. Titles you have already rated or hidden, and 16+ titles unless you include them, are left out." : "Nothing matches. Try another mood or add a platform.";
   $("more").hidden = p.length <= PAGE;
-  renderLucky();
+  renderLucky(); renderChristmas();
+}
+// Christmas section: shown from mid-November to early January when the listings hold festive titles.
+let xmShown = 8;
+function inSeason(d = new Date()) { const m = d.getMonth() + 1, day = d.getDate(); return (m === 11 && day >= 15) || m === 12 || (m === 1 && day <= 6); }
+function christmasPool() {
+  return catalogue.filter(x => {
+    if (!x.xm) return false;
+    const s = state[ratingDoc(x)];
+    if ((s && s.r && s.r !== "unseen") || hidden[x.id]) return false;
+    if (prefs.type !== "any" && x.k !== prefs.type) return false;
+    if (!platforms(x).some(p => prefs.prov.includes(p))) return false;
+    return prefs.mature || (x.lv <= 2 && x.lv !== null);
+  });
+}
+function renderChristmas() {
+  if (!catalogue) return;
+  const on = inSeason() && catalogue.some(x => x.xm);
+  $("tab-christmas").hidden = !on;
+  if (!on) { if (location.hash === "#christmas") location.hash = "#picks"; return; }
+  const p = christmasPool(), box = $("xm-cards");
+  box.textContent = "";
+  p.slice(0, xmShown).forEach(x => box.appendChild(cardFor(x)));
+  $("xm-count").textContent = p.length ? "Showing " + Math.min(xmShown, p.length) + " of " + p.length + " Christmas titles." : "No Christmas titles match your platforms and settings. Add a platform on the picks tab.";
+  $("xm-more").hidden = p.length <= xmShown;
 }
 $("controls").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -565,6 +605,8 @@ function onCardClick(e) {
   renderPicks(); renderWatchlist();
 }
 $("cards").addEventListener("click", onCardClick);
+$("xm-cards").addEventListener("click", onCardClick);
+$("xm-more").addEventListener("click", () => { xmShown += 8; renderChristmas(); });
 $("lucky-cards").addEventListener("click", onCardClick);
 $("lucky").addEventListener("click", drawLucky);
 $("lucky-again").addEventListener("click", drawLucky);
@@ -578,8 +620,8 @@ fetch("catalogue.json").then(r => { if (!r.ok) throw 0; return r.json(); }).then
 }).catch(() => { catalogueFailed = true; renderPicks(); renderWatchlist(); });
 
 function route() {
-  const v = ["#ratings", "#watchlist"].includes(location.hash) ? location.hash.slice(1) : "picks";
-  ["picks", "watchlist", "ratings"].forEach(n => {
+  const v = ["#ratings", "#watchlist", "#christmas"].includes(location.hash) ? location.hash.slice(1) : "picks";
+  ["picks", "christmas", "watchlist", "ratings"].forEach(n => {
     $("view-" + n).hidden = n !== v;
     n === v ? $("tab-" + n).setAttribute("aria-current", "page") : $("tab-" + n).removeAttribute("aria-current");
   });

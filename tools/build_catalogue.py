@@ -229,6 +229,33 @@ for key, f in dstv.items():
     t = titles.setdefault(key, dict(f["hit"], media=key[0], prov=set()))
     t["prov"].add("dstv"); t["dstv"] = f
 
+# ---------- Christmas titles: a separate sweep so festive films outside the most popular pages are found too ----------
+XMAS_TITLE = re.compile(r"\b(christmas|xmas|santa|noel|grinch|nutcracker|scrooge|holiday inn|it's a wonderful life)\b", re.I)
+def xmas_keyword_ids():
+    ids = []
+    for page in (1, 2, 3):
+        for k in get("/search/keyword", query="christmas", page=page).get("results") or []:
+            if "christmas" in k["name"].lower() and "horror" not in k["name"].lower():
+                ids.append(k["id"])
+    return ids[:40]
+XMAS_IDS = xmas_keyword_ids()
+def discover_xmas(job):
+    code, pid, region, media, page = job
+    d = get(f"/discover/{media}", watch_region=region, with_watch_providers=pid, with_watch_monetization_types="flatrate",
+            with_keywords="|".join(map(str, XMAS_IDS)), sort_by="popularity.desc", page=page, include_adult="false",
+            **{"vote_count.gte": 20})
+    return code, media, d.get("results") or []
+if XMAS_IDS:
+    xjobs = [(c, p, reg, m, pg) for c, p, reg in SOURCES for m in ("movie", "tv") for pg in range(1, 6)]
+    for code, media, results in pmap(discover_xmas, xjobs):
+        for x in results:
+            t = titles.setdefault((media, x["id"]), dict(x, media=media, prov=set()))
+            t["prov"].add(code); t["xmas"] = True
+for key, t in titles.items():
+    if XMAS_TITLE.search(t.get("title") or t.get("name") or ""):
+        t["xmas"] = True
+print("christmas keywords:", len(XMAS_IDS), "christmas titles found:", sum(1 for t in titles.values() if t.get("xmas")), file=sys.stderr)
+
 def genre_score(t):
     gs = [g_aff.get((t["media"], g), 0.0) for g in t.get("genre_ids") or []]
     return sum(gs) / len(gs) if gs else 0.0
@@ -255,6 +282,7 @@ for key, t in titles.items():
 cands.sort(reverse=True)
 short = [k for _, k in cands if k[0] == "movie"][:1100] + [k for _, k in cands if k[0] == "tv"][:800]
 short += [k for _, k in cands if "dstv" in titles[k]["prov"] and k not in set(short)]
+short += [k for _, k in cands if titles[k].get("xmas") and k not in set(short)]
 
 # ---------- 4. details and content check ----------
 def cert_of(media, d):
@@ -320,11 +348,12 @@ for key, d in pmap(detail, short):
             level = dl if level is None else max(level, dl)
         if not cert and f["rating"]:
             cert = "Family" if f["rating"] == "Family" else f["rating"].replace("PG13", "PG-13")
+    xm = bool(t.get("xmas") or any("christmas" in n.lower() for n in kwnames) or XMAS_TITLE.search(d.get("title") or d.get("name") or ""))
     gnames = {g["name"] for g in d.get("genres") or []}
     kiddie = gnames & {"Family", "Animation", "Kids"}
     if media == "tv" and (cert in ("TV-Y", "TV-Y7") or (level == 0 and kiddie)):
         continue                                   # children's television
-    if media == "movie" and kiddie and (d.get("vote_count") or 0) < 2500:
+    if media == "movie" and kiddie and (d.get("vote_count") or 0) < (100 if xm else 2500):
         continue                                   # keep only the well-loved family films
     ka = sorted((k_aff[k["id"]] for k in kws if k["id"] in k_aff), key=abs, reverse=True)[:4]
     score = base_score(key, t) + 0.5 * sum(ka)
@@ -339,6 +368,8 @@ for key, d in pmap(detail, short):
         "n": d.get("runtime") if media == "movie" else d.get("number_of_seasons"),
         "d": date, "pp": d.get("poster_path"), "tr": trailer_of(d), "a": cast_of(d),
     }
+    if xm:
+        item["xm"] = 1                                  # shown in the Christmas section
     if t.get("dstv"):
         item["za"] = za
         item["on"] = [list(a) for a in sorted(set(t["dstv"]["air"]))[:4]]
@@ -352,6 +383,8 @@ items.sort(key=lambda x: -x["s"])
 keep = [x for x in items if x["k"] == "movie"][:650] + [x for x in items if x["k"] == "series"][:450]
 kept_ids = {x["id"] for x in keep}
 keep += [x for x in items if "dstv" in x["p"] and x["id"] not in kept_ids][:350]
+kept_ids = {x["id"] for x in keep}
+keep += [x for x in items if x.get("xm") and x["id"] not in kept_ids][:250]
 keep.sort(key=lambda x: -x["s"])
 
 # ---------- 5. posters, packed into sheets so the page loads a few images rather than hundreds ----------
